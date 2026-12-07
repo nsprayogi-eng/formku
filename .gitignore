@@ -1,0 +1,14 @@
+# Dependencies & Wrangler local state
+node_modules/
+.wrangler/
+.dev.vars
+*.log
+
+# Backup / arsip lama
+*.zip
+formku-app-v2.html
+gemini-code-*.html
+
+# OS files
+.DS_Store
+Thumbs.db

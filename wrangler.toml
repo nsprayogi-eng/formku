@@ -1,0 +1,21 @@
+name = "formku-app"
+main = "worker.js"
+compatibility_date = "2026-11-01"
+workers_dev = false
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "formku-db"
+database_id = "a8991492-eaf9-4e08-acf2-8a23b8ef9ac0"
+
+[ai]
+binding = "AI"
+
+[[routes]]
+pattern = "form.baamentertainment.com"
+zone_name = "baamentertainment.com"
+custom_domain = true
