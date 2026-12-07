@@ -582,6 +582,8 @@ ${payloadText}`;
         .bind(row.id)
         .first();
 
+      // Mencegah kebocoran collabKey / meta sensitif My List di payload public form
+      const safeBanner = meta.banner || { mode: 'none' };
       return jsonResponse({
         ok: true,
         form: {
@@ -590,7 +592,7 @@ ${payloadText}`;
           docType: 'form',
           title: row.title,
           description: row.description,
-          banner: meta.banner,
+          banner: safeBanner,
           quotaLimit: row.quota_limit,
           preventDuplicateWa: !!row.prevent_duplicate_wa,
           waPhone: row.wa_phone,
@@ -620,6 +622,9 @@ ${payloadText}`;
           return jsonResponse({ ok: false, error: `Kolom "${fld.label}" wajib diisi.` }, 400);
         }
         if (val) {
+          if ((fld.type === 'photo' || fld.type === 'signature') && !val.startsWith('data:image/')) {
+            return jsonResponse({ ok: false, error: `Format lampiran pada "${fld.label}" tidak valid.` }, 400);
+          }
           sanitizedAnswers[fld.id] = val;
         }
       }
@@ -627,7 +632,7 @@ ${payloadText}`;
       let normalizedWa = '';
       if (row.prevent_duplicate_wa) {
         const waField = fields.find(f =>
-          f.type === 'number' && (
+          (f.type === 'number' || f.type === 'text') && (
             f.label.toLowerCase().includes('wa') ||
             f.label.toLowerCase().includes('whatsapp') ||
             f.label.toLowerCase().includes('hp') ||
@@ -832,9 +837,15 @@ ${payloadText}`;
           if (col.type === 'checkbox') {
             sanitized[col.id] = Boolean(rawVals[col.id]);
           } else {
-            const val = String(rawVals[col.id] || '').trim();
+            const val = String(rawVals[col.id] ?? '').trim();
             if (col.required && !val) {
               return jsonResponse({ ok: false, error: `Kolom "${col.label}" wajib diisi.` }, 400);
+            }
+            if (val && col.type === 'number' && !/^-?\d+(\.\d+)?$/.test(val)) {
+              return jsonResponse({ ok: false, error: `Kolom "${col.label}" harus berupa angka.` }, 400);
+            }
+            if (val && col.type === 'select' && Array.isArray(col.options) && col.options.length > 0 && !col.options.includes(val)) {
+              return jsonResponse({ ok: false, error: `Pilihan pada "${col.label}" tidak valid.` }, 400);
             }
             sanitized[col.id] = val;
           }
@@ -904,9 +915,15 @@ ${payloadText}`;
           if (col.type === 'checkbox') {
             mergedVals[col.id] = Boolean(incomingVals[col.id]);
           } else {
-            const val = String(incomingVals[col.id] || '').trim();
+            const val = String(incomingVals[col.id] ?? '').trim();
             if (col.required && !val) {
               return jsonResponse({ ok: false, error: `Kolom "${col.label}" wajib diisi.` }, 400);
+            }
+            if (val && col.type === 'number' && !/^-?\d+(\.\d+)?$/.test(val)) {
+              return jsonResponse({ ok: false, error: `Kolom "${col.label}" harus berupa angka.` }, 400);
+            }
+            if (val && col.type === 'select' && Array.isArray(col.options) && col.options.length > 0 && !col.options.includes(val)) {
+              return jsonResponse({ ok: false, error: `Pilihan pada "${col.label}" tidak valid.` }, 400);
             }
             mergedVals[col.id] = val;
           }
@@ -930,10 +947,21 @@ ${payloadText}`;
         ).run();
 
         if ((updRes?.meta?.changes ?? 0) === 0) {
+          const latest = await env.DB.prepare(
+            'SELECT id, values_json, version, updated_by, created_at, updated_at FROM mylist_rows WHERE id = ? AND form_id = ?'
+          ).bind(rowId, docRow.id).first();
           return jsonResponse({
             ok: false,
             conflict: true,
-            error: 'Terjadi bentrok edit bersamaan. Silakan segarkan daftar untuk melihat perubahan terbaru.'
+            error: 'Terjadi bentrok edit bersamaan. Silakan segarkan daftar untuk melihat perubahan terbaru.',
+            latestRow: latest ? {
+              id: latest.id,
+              values: JSON.parse(latest.values_json || '{}'),
+              version: latest.version || 1,
+              updatedBy: latest.updated_by || '',
+              createdAt: latest.created_at,
+              updatedAt: latest.updated_at
+            } : null
           }, 409);
         }
 

@@ -518,7 +518,10 @@
 
         <div id="alreadySubmittedNotice" class="hidden rounded-2xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/80 dark:bg-emerald-950/50 p-4 flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-emerald-800 dark:text-emerald-200">
           <span>✓ Anda sudah pernah mengirim jawaban pada formulir ini dari perangkat ini.</span>
-          <button type="button" onclick="document.getElementById('alreadySubmittedNotice').classList.add('hidden')" class="underline">Tutup info</button>
+          <div class="flex items-center gap-2">
+            <button type="button" onclick="clearSubmittedNoticeAndReset()" class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold transition">Isi Ulang Baru</button>
+            <button type="button" onclick="document.getElementById('alreadySubmittedNotice').classList.add('hidden')" class="px-2.5 py-1 rounded-lg border border-emerald-300 dark:border-emerald-700 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 transition">Tutup info</button>
+          </div>
         </div>
 
         <div id="respondentFormStep" class="bg-white dark:bg-slate-900 rounded-2xl border-t-4 border-t-indigo-600 border border-slate-200 dark:border-slate-800 p-6 sm:p-8 shadow-sm space-y-6">
@@ -1347,7 +1350,13 @@
       showToast(obj.docType === 'mylist' ? 'Template My List aktif' : 'Template formulir aktif');
     }
 
+    function closeAllDropdowns() {
+      const menus = document.querySelectorAll('#templateMenu, [data-dropdown-menu]');
+      menus.forEach(m => m.classList.add('hidden'));
+    }
+
     function openAiGeneratorModal() {
+      closeAllDropdowns();
       document.getElementById('aiErrorBox').classList.add('hidden');
       setAiDocTypeMode('auto');
       document.getElementById('aiGeneratorModal').classList.remove('hidden');
@@ -1446,7 +1455,16 @@
         }
         if (lbl) lbl.textContent = '✓ Tersimpan Online';
       } catch (err) {
-        if (lbl) lbl.textContent = 'Gagal menyimpan';
+        if (lbl) {
+          lbl.textContent = 'Gagal menyimpan';
+          lbl.classList.remove('text-slate-400');
+          lbl.classList.add('text-rose-600', 'font-extrabold');
+          setTimeout(() => {
+            lbl.classList.remove('text-rose-600', 'font-extrabold');
+            lbl.classList.add('text-slate-400');
+            lbl.textContent = 'Menunggu...';
+          }, 4000);
+        }
         showToast(err.message);
       }
     }
@@ -1574,6 +1592,7 @@
 
     function openQrCodeModal() {
       if (!activeForm) return;
+      closeAllDropdowns();
       const fullUrl = getPublicFullUrl();
       document.getElementById('qrFormTitleLabel').textContent = activeForm.title;
       document.getElementById('qrUrlText').textContent = fullUrl;
@@ -2243,6 +2262,15 @@
       renderPublicForm();
     }
 
+    function clearSubmittedNoticeAndReset() {
+      if (publicForm?.slug) {
+        localStorage.removeItem('formku_submitted_' + publicForm.slug);
+      }
+      document.getElementById('alreadySubmittedNotice')?.classList.add('hidden');
+      resetRespondentDraft();
+      showToast('Formulir siap diisi kembali');
+    }
+
     async function finalSubmitForm() {
       const btn = document.getElementById('btnFinalSubmit');
       const errBox = document.getElementById('submitServerError');
@@ -2303,7 +2331,10 @@
     let searchRespTimer = null;
     function onSearchResponseInput() {
       clearTimeout(searchRespTimer);
-      searchRespTimer = setTimeout(() => loadResponsesFromServer(1), 350);
+      searchRespTimer = setTimeout(() => {
+        currentResponsePage = 1;
+        loadResponsesFromServer(1);
+      }, 350);
     }
 
     async function loadResponsesFromServer(page = 1) {
@@ -2368,8 +2399,8 @@
           <td class="p-3.5 text-xs text-slate-500 whitespace-nowrap">${sub.submittedAt}</td>
           ${activeForm.fields.map(f => {
             const val = sub.answers[f.id];
-            if ((f.type === 'photo' || f.type === 'signature') && val) {
-              return `<td class="p-3.5"><img src="${val}" onclick="openPhotoModal('${val}')" class="h-12 ${f.type === 'signature' ? 'w-24 object-contain bg-white p-0.5' : 'w-12 object-cover'} rounded-lg border border-slate-300 dark:border-slate-700 cursor-zoom-in" /></td>`;
+            if ((f.type === 'photo' || f.type === 'signature') && val && String(val).startsWith('data:image/')) {
+              return `<td class="p-3.5"><img src="${escapeHtml(val)}" data-src="${escapeHtml(val)}" onclick="openPhotoModal(this.dataset.src)" class="h-12 ${f.type === 'signature' ? 'w-24 object-contain bg-white p-0.5' : 'w-12 object-cover'} rounded-lg border border-slate-300 dark:border-slate-700 cursor-zoom-in" /></td>`;
             }
             return `<td class="p-3.5 font-medium text-slate-800 dark:text-slate-200">${escapeHtml(val || '-')}</td>`;
           }).join('')}
@@ -2400,8 +2431,13 @@
       return apiFetch(url, { ...options, headers });
     }
 
+    let myListAbortController = null;
+
     async function loadAdminMyList() {
       if (!activeForm) return;
+      if (myListAbortController) myListAbortController.abort();
+      myListAbortController = new AbortController();
+
       myListState.context = 'admin';
       myListState.slug = activeForm.slug;
       myListState.conflictMessage = '';
@@ -2409,7 +2445,9 @@
         const params = new URLSearchParams();
         if (myListState.searchQuery) params.set('q', myListState.searchQuery);
         const queryStr = params.toString() ? `?${params.toString()}` : '';
-        const data = await myListApiFetch(`/api/mylist/${encodeURIComponent(activeForm.slug)}${queryStr}`);
+        const data = await myListApiFetch(`/api/mylist/${encodeURIComponent(activeForm.slug)}${queryStr}`, {
+          signal: myListAbortController.signal
+        });
         myListState.isAdmin = true;
         myListState.list = data.list;
         myListState.rows = data.rows || [];
@@ -2418,11 +2456,15 @@
         document.getElementById('responseSummaryText').textContent = `Total ${myListState.rows.length} baris item di My List ini.`;
         renderMyListWorkspace('adminMyListViewWrapper');
       } catch (err) {
+        if (err.name === 'AbortError') return;
         showToast(err.message);
       }
     }
 
     async function loadPublicMyList(slug) {
+      if (myListAbortController) myListAbortController.abort();
+      myListAbortController = new AbortController();
+
       myListState.context = 'public';
       myListState.slug = slug;
       myListState.conflictMessage = '';
@@ -2431,7 +2473,9 @@
         const params = new URLSearchParams();
         if (myListState.searchQuery) params.set('q', myListState.searchQuery);
         const queryStr = params.toString() ? `?${params.toString()}` : '';
-        const data = await myListApiFetch(`/api/mylist/${encodeURIComponent(slug)}${queryStr}`);
+        const data = await myListApiFetch(`/api/mylist/${encodeURIComponent(slug)}${queryStr}`, {
+          signal: myListAbortController.signal
+        });
 
         myListState.isAdmin = Boolean(data.isAdmin);
         myListState.list = data.list;
@@ -2453,6 +2497,7 @@
 
         renderMyListWorkspace('publicMyListGridContainer');
       } catch (err) {
+        if (err.name === 'AbortError') return;
         document.getElementById('myListLoadingState').classList.add('hidden');
         if (err.status === 403 && err.payload?.requiresKey) {
           document.getElementById('myListKeyGate').classList.remove('hidden');
@@ -2671,11 +2716,11 @@
                 <td class="p-3.5 text-xs whitespace-nowrap">${metaLine}</td>
                 <td class="p-3.5 whitespace-nowrap">
                   <div class="flex items-center gap-1.5">
-                    <button type="button" onclick="startEditMyListRow('${row.id}')" class="px-3 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950 dark:hover:bg-indigo-900 text-indigo-700 dark:text-indigo-300 text-xs font-bold transition">
+                    <button type="button" onclick="startEditMyListRow('${row.id}')" class="px-3 py-2 min-h-[38px] rounded-lg bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950 dark:hover:bg-indigo-900 text-indigo-700 dark:text-indigo-300 text-xs font-bold transition">
                       ✏️ Edit
                     </button>
                     ${canDelete ? `
-                      <button type="button" onclick="confirmDeleteMyListRow('${row.id}')" class="px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/60 text-rose-600 dark:text-rose-300 text-xs font-bold transition">
+                      <button type="button" onclick="confirmDeleteMyListRow('${row.id}')" class="px-3 py-2 min-h-[38px] rounded-lg bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/60 text-rose-600 dark:text-rose-300 text-xs font-bold transition">
                         🗑️
                       </button>
                     ` : ''}
@@ -2771,15 +2816,25 @@
       rerenderActiveMyListContainer();
     }
 
+    function getMyListDefaultValue(col) {
+      if (!col) return '';
+      if (col.type === 'checkbox') return false;
+      if (col.type === 'select') return (Array.isArray(col.options) && col.options.length > 0) ? String(col.options[0]) : '';
+      return '';
+    }
+
     async function submitNewMyListRow() {
       const list = myListState.list;
       if (!list) return;
       const values = {};
-      for (const col of list.columns) {
+      for (const col of (list.columns || [])) {
         if (col.locked && !myListState.isAdmin) continue;
         const el = document.getElementById('newRowInp_' + col.id);
-        if (!el) continue;
-        values[col.id] = col.type === 'checkbox' ? el.checked : el.value.trim();
+        if (!el) {
+          values[col.id] = getMyListDefaultValue(col);
+          continue;
+        }
+        values[col.id] = col.type === 'checkbox' ? Boolean(el.checked) : String(el.value ?? '').trim();
       }
 
       const btn = document.getElementById('btnSaveNewMyListRow');
@@ -2820,12 +2875,17 @@
     async function saveEditedMyListRow(rowId, version) {
       const list = myListState.list;
       if (!list) return;
+      const existingRow = (myListState.rows || []).find(r => r.id === rowId);
       const values = {};
-      for (const col of list.columns) {
+      for (const col of (list.columns || [])) {
         if (col.locked && !myListState.isAdmin) continue;
         const el = document.getElementById(`editRowInp_${rowId}_${col.id}`);
-        if (!el) continue;
-        values[col.id] = col.type === 'checkbox' ? el.checked : el.value.trim();
+        if (!el) {
+          const prevVal = existingRow?.values?.[col.id];
+          values[col.id] = (prevVal !== undefined && prevVal !== null) ? prevVal : getMyListDefaultValue(col);
+          continue;
+        }
+        values[col.id] = col.type === 'checkbox' ? Boolean(el.checked) : String(el.value ?? '').trim();
       }
 
       try {
@@ -2872,6 +2932,10 @@
       } catch (err) {
         if (err.status === 409) {
           myListState.conflictMessage = err.message;
+          if (err.payload?.latestRow) {
+            const idx = myListState.rows.findIndex(r => r.id === rowId);
+            if (idx !== -1) myListState.rows[idx] = err.payload.latestRow;
+          }
           rerenderActiveMyListContainer();
         } else {
           showToast(err.message);
@@ -3014,6 +3078,7 @@
     // MODALS
     // -----------------------------------------------------------------------
     function openConfirmModal(title, message, onYes) {
+      closeAllDropdowns();
       document.getElementById('confirmModalTitle').textContent = title;
       document.getElementById('confirmModalMessage').textContent = message;
       confirmCallback = onYes;
