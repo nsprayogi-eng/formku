@@ -19,11 +19,21 @@ CREATE TABLE IF NOT EXISTS submissions (
   wa_number TEXT DEFAULT '',
   answers_json TEXT NOT NULL,
   submitted_at TEXT NOT NULL,
-  deleted_at TEXT DEFAULT '',
+  FOREIGN KEY (form_id) REFERENCES forms(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS mylist_rows (
+  id TEXT PRIMARY KEY,
+  form_id TEXT NOT NULL,
+  values_json TEXT NOT NULL,
+  version INTEGER NOT NULL DEFAULT 1,
+  updated_by TEXT DEFAULT '',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
   FOREIGN KEY (form_id) REFERENCES forms(id) ON DELETE CASCADE
 );
 
 CREATE INDEX IF NOT EXISTS idx_forms_slug ON forms(slug);
 CREATE INDEX IF NOT EXISTS idx_submissions_form_id ON submissions(form_id);
-CREATE INDEX IF NOT EXISTS idx_submissions_deleted ON submissions(form_id, deleted_at);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_unique_form_wa ON submissions(form_id, wa_number) WHERE wa_number != '';
+CREATE INDEX IF NOT EXISTS idx_mylist_rows_form_id ON mylist_rows(form_id);
